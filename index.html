@@ -1,0 +1,582 @@
+import React, { useState, useMemo, useRef, useEffect } from 'react';
+import { 
+  Dumbbell, 
+  Calendar as CalendarIcon, 
+  User, 
+  Plus, 
+  ChevronRight, 
+  Play, 
+  ChevronLeft, 
+  Minus, 
+  BarChart3, 
+  Zap, 
+  Trash2,
+  Edit2,
+  Check,
+  Upload,
+  Camera,
+  X
+} from 'lucide-react';
+
+// --- Hilfskomponenten ---
+
+const GlassCard = ({ children, className = "", onClick, style }) => (
+  <div 
+    onClick={onClick}
+    style={style}
+    className={`bg-white/5 backdrop-blur-lg border-2 border-white/5 rounded-[35px] p-6 shadow-xl transition-all duration-300 ${className} ${onClick ? 'cursor-pointer active:scale-95 hover:border-lime-400/20' : ''}`}
+  >
+    {children}
+  </div>
+);
+
+const App = () => {
+  const [activeTab, setActiveTab] = useState('dashboard');
+  const [viewDate, setViewDate] = useState(new Date());
+  const [statsView, setStatsView] = useState('month');
+  
+  // Initialer Zustand der App
+  const initialData = {
+    name: "Hero",
+    image: "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?q=80&w=200&h=200&auto=format&fit=crop",
+    workouts: [], 
+    history: [] 
+  };
+
+  // --- LOKALE SPEICHERUNG (LocalStorage) ---
+  // Wir laden die Daten beim Starten der App aus dem Speicher des Handys
+  const [userData, setUserData] = useState(() => {
+    const saved = localStorage.getItem('aura_fit_data');
+    return saved ? JSON.parse(saved) : initialData;
+  });
+
+  // Jedes Mal, wenn sich userData ändert, speichern wir es automatisch lokal ab
+  useEffect(() => {
+    localStorage.setItem('aura_fit_data', JSON.stringify(userData));
+  }, [userData]);
+
+  // Editor-Zustände
+  const [isEditingWorkout, setIsEditingWorkout] = useState(false);
+  const [isEditingProfile, setIsEditingProfile] = useState(false);
+  const [activeWorkout, setActiveWorkout] = useState(null); 
+  const [workoutToEditId, setWorkoutToEditId] = useState(null);
+  
+  const [editName, setEditName] = useState('');
+  const [editExercises, setEditExercises] = useState([{ id: Date.now(), name: '', sets: 3 }]);
+  
+  const [profileName, setProfileName] = useState(userData.name);
+  const [profileImage, setProfileImage] = useState(userData.image);
+  const fileInputRef = useRef(null);
+
+  // Trainings-Zustände
+  const [currentExerciseIdx, setCurrentExerciseIdx] = useState(0);
+  const [activeSetIdx, setActiveSetIdx] = useState(0);
+  const [trainingSessionData, setTrainingSessionData] = useState([]); 
+
+  useEffect(() => {
+    if (isEditingProfile) {
+      setProfileName(userData.name);
+      setProfileImage(userData.image);
+    }
+  }, [isEditingProfile, userData.name, userData.image]);
+
+  // --- Logik ---
+  const handleTabChange = (newTab) => setActiveTab(newTab);
+
+  const getTransitionClass = (tabId) => {
+    if (activeTab !== tabId) return "hidden";
+    return "animate-in fade-in zoom-in-95 duration-500 ease-out";
+  };
+
+  const addExerciseField = () => {
+    setEditExercises([...editExercises, { id: Date.now(), name: '', sets: 3 }]);
+  };
+
+  const removeExerciseField = (id) => {
+    setEditExercises(editExercises.filter(ex => ex.id !== id));
+  };
+
+  const updateExerciseField = (id, field, value) => {
+    setEditExercises(editExercises.map(ex => ex.id === id ? { ...ex, [field]: value } : ex));
+  };
+
+  const openWorkoutEditor = (workout = null) => {
+    if (workout) {
+      setWorkoutToEditId(workout.id);
+      setEditName(workout.name);
+      setEditExercises(workout.exercises.map(ex => ({ ...ex, id: ex.id || Math.random() })));
+    } else {
+      setWorkoutToEditId(null);
+      setEditName('');
+      setEditExercises([{ id: Date.now(), name: '', sets: 3 }]);
+    }
+    setIsEditingWorkout(true);
+  };
+
+  const saveWorkout = () => {
+    if (!editName.trim()) return;
+    
+    const workoutData = {
+      id: workoutToEditId || Date.now(),
+      name: editName,
+      exercises: editExercises.filter(ex => ex.name.trim() !== '')
+    };
+
+    setUserData(prev => {
+      const newWorkouts = workoutToEditId 
+        ? prev.workouts.map(w => w.id === workoutToEditId ? workoutData : w)
+        : [...prev.workouts, workoutData];
+      return { ...prev, workouts: newWorkouts };
+    });
+
+    setIsEditingWorkout(false);
+  };
+
+  const deleteWorkout = (id) => {
+    setUserData(prev => ({
+      ...prev,
+      workouts: prev.workouts.filter(w => w.id !== id)
+    }));
+    setIsEditingWorkout(false);
+  };
+
+  const saveProfile = () => {
+    setUserData(prev => ({ ...prev, name: profileName, image: profileImage }));
+    setIsEditingProfile(false);
+  };
+
+  const handleImageUpload = (e) => {
+    const file = e.target.files[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        setProfileImage(reader.result);
+      };
+      reader.readAsDataURL(file);
+    }
+  };
+
+  const startWorkout = (workout) => {
+    if (!workout || !workout.exercises.length) return;
+    setActiveWorkout(workout);
+    setCurrentExerciseIdx(0);
+    setActiveSetIdx(0);
+    const initialSession = workout.exercises.map(ex => 
+      Array.from({ length: parseInt(ex.sets) || 1 }, () => ({ reps: 10, completed: false }))
+    );
+    setTrainingSessionData(initialSession);
+  };
+
+  const updateReps = (exIdx, setIdx, delta) => {
+    const newData = [...trainingSessionData];
+    if (newData[exIdx] && newData[exIdx][setIdx]) {
+      newData[exIdx][setIdx].reps = Math.max(0, newData[exIdx][setIdx].reps + delta);
+      setTrainingSessionData(newData);
+    }
+  };
+
+  const toggleSetComplete = (exIdx, setIdx) => {
+    const newData = [...trainingSessionData];
+    if (newData[exIdx] && newData[exIdx][setIdx]) {
+      newData[exIdx][setIdx].completed = !newData[exIdx][setIdx].completed;
+      setTrainingSessionData(newData);
+      if (newData[exIdx][setIdx].completed && setIdx < newData[exIdx].length - 1) {
+        setActiveSetIdx(setIdx + 1);
+      }
+    }
+  };
+
+  const nextExercise = () => {
+    if (currentExerciseIdx < activeWorkout.exercises.length - 1) {
+      setCurrentExerciseIdx(currentExerciseIdx + 1);
+      setActiveSetIdx(0);
+    } else {
+      finishWorkout();
+    }
+  };
+
+  const finishWorkout = () => {
+    setUserData(prev => ({
+      ...prev, 
+      history: [...prev.history, { id: Date.now(), name: activeWorkout.name, date: new Date().toISOString() }]
+    }));
+    setActiveWorkout(null);
+  };
+
+  const statsData = useMemo(() => {
+    const months = ['JAN', 'FEB', 'MÄR', 'APR', 'MAI', 'JUN', 'JUL', 'AUG', 'SEP', 'OKT', 'NOV', 'DEZ'];
+    const currentYear = viewDate.getFullYear();
+    const currentMonth = viewDate.getMonth();
+
+    if (statsView === 'year') {
+      const counts = new Array(12).fill(0);
+      userData.history.forEach(item => {
+        const d = new Date(item.date);
+        if (d.getFullYear() === currentYear) counts[d.getMonth()]++;
+      });
+      const maxVal = Math.max(...counts, 1);
+      return months.map((m, i) => ({ name: m, count: counts[i], height: (counts[i] / maxVal) * 100 }));
+    } else {
+      const weeks = ['W1', 'W2', 'W3', 'W4', 'W5'];
+      const counts = new Array(5).fill(0);
+      userData.history.forEach(item => {
+        const d = new Date(item.date);
+        if (d.getMonth() === currentMonth && d.getFullYear() === currentYear) {
+          const day = d.getDate();
+          const weekIdx = Math.min(Math.floor((day - 1) / 7), 4);
+          counts[weekIdx]++;
+        }
+      });
+      const maxVal = Math.max(...counts, 1);
+      return weeks.map((w, i) => ({ name: w, count: counts[i], height: (counts[i] / maxVal) * 100 }));
+    }
+  }, [userData.history, viewDate, statsView]);
+
+  return (
+    <div className="min-h-screen bg-[#0f140f] text-white font-sans selection:bg-lime-400 selection:text-black overflow-x-hidden">
+      {/* Hintergrund-Muster */}
+      <div className="fixed top-0 left-0 w-full h-full opacity-5 pointer-events-none" style={{ backgroundImage: 'radial-gradient(#a3e635 1px, transparent 1px)', backgroundSize: '30px 30px' }}></div>
+      
+      <main className="max-w-md mx-auto px-6 pt-16 pb-32 relative min-h-screen">
+        
+        {activeWorkout ? (
+          /* TRAINING ANSICHT */
+          <div className="animate-in slide-in-from-bottom-10 space-y-8 pb-20">
+            <div className="flex items-center justify-between mb-4">
+              <button onClick={() => setActiveWorkout(null)} className="p-4 bg-white/10 rounded-full text-white"><ChevronLeft size={28} /></button>
+              <h2 className="text-2xl font-black italic uppercase text-lime-400">{activeWorkout.name}</h2>
+              <div className="w-10 h-10 bg-lime-500 rounded-full flex items-center justify-center shadow-lg"><Zap size={20} fill="black" /></div>
+            </div>
+
+            <div className="text-center">
+              <h3 className="text-4xl font-black uppercase italic leading-tight mb-2 tracking-tighter">
+                {activeWorkout.exercises[currentExerciseIdx]?.name}
+              </h3>
+              <p className="text-white/40 font-bold uppercase text-[10px] tracking-[0.4em]">Übung {currentExerciseIdx + 1} von {activeWorkout.exercises.length}</p>
+            </div>
+
+            <div className="space-y-4">
+              {trainingSessionData[currentExerciseIdx]?.map((set, sIdx) => {
+                const isActive = sIdx === activeSetIdx;
+                return (
+                  <GlassCard 
+                    key={sIdx} 
+                    onClick={() => setActiveSetIdx(sIdx)}
+                    className={`transition-all duration-500 border-l-4 ${isActive ? 'border-l-lime-400 bg-white/10 scale-105 z-10 shadow-lime-500/10' : 'border-l-transparent opacity-40'}`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-4">
+                        <span className={`text-2xl font-black italic ${isActive ? 'text-lime-400' : 'text-white/20'}`}>#{sIdx + 1}</span>
+                        <div className="flex items-center gap-4">
+                          <button 
+                            onClick={(e) => { e.stopPropagation(); updateReps(currentExerciseIdx, sIdx, -1); }}
+                            className="w-10 h-10 bg-white/5 rounded-xl flex items-center justify-center text-white/40 hover:text-white"
+                          ><Minus size={18}/></button>
+                          <div className="text-center min-w-[3.5rem]">
+                            <span className={`block font-black italic leading-none transition-all ${isActive ? 'text-5xl text-lime-400' : 'text-2xl'}`}>{set.reps}</span>
+                            <span className="text-[8px] font-bold uppercase text-white/30 tracking-widest">Wdh.</span>
+                          </div>
+                          <button 
+                            onClick={(e) => { e.stopPropagation(); updateReps(currentExerciseIdx, sIdx, 1); }}
+                            className="w-10 h-10 bg-white/5 rounded-xl flex items-center justify-center text-white/40 hover:text-white"
+                          ><Plus size={18}/></button>
+                        </div>
+                      </div>
+                      
+                      <button 
+                        onClick={(e) => { e.stopPropagation(); toggleSetComplete(currentExerciseIdx, sIdx); }}
+                        className={`w-14 h-14 rounded-2xl flex items-center justify-center transition-all ${set.completed ? 'bg-lime-400 text-black shadow-[0_0_20px_rgba(163,230,53,0.4)]' : 'bg-white/5 text-white/10'}`}
+                      >
+                        <Check size={28} strokeWidth={4} />
+                      </button>
+                    </div>
+                  </GlassCard>
+                );
+              })}
+            </div>
+
+            <div className="pt-6">
+              <button 
+                onClick={nextExercise}
+                className="w-full py-6 bg-lime-400 text-black font-black rounded-[30px] text-xl uppercase italic shadow-lg shadow-lime-900/40 flex items-center justify-center gap-3 active:scale-95 transition-transform"
+              >
+                {currentExerciseIdx === activeWorkout.exercises.length - 1 ? 'Training Beenden' : 'Nächste Übung'}
+                <ChevronRight size={24} />
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="relative">
+            {/* DASHBOARD */}
+            <div className={`space-y-10 ${getTransitionClass('dashboard')}`}>
+              <header className="flex justify-between items-end">
+                <h1 className="text-5xl font-black tracking-tighter uppercase italic text-white leading-none">HI, <span className="text-lime-400">{userData.name}</span></h1>
+              </header>
+              <div className="space-y-6">
+                <div className="flex justify-between items-center px-2">
+                  <h3 className="text-xs font-black text-white/40 uppercase tracking-[0.3em]">Deine Pläne</h3>
+                  <button onClick={() => openWorkoutEditor()} className="w-12 h-12 bg-lime-400 text-black rounded-full flex items-center justify-center shadow-lg active:scale-90 transition-transform"><Plus size={28} /></button>
+                </div>
+                {userData.workouts.length === 0 ? (
+                  <GlassCard className="text-center py-16 border-dashed border-white/10" onClick={() => openWorkoutEditor()}>
+                    <Dumbbell className="mx-auto mb-4 text-white/10" size={40} />
+                    <p className="text-lime-400 font-black italic tracking-widest uppercase text-[10px]">+ Ersten Plan erstellen</p>
+                  </GlassCard>
+                ) : (
+                  userData.workouts.map(w => (
+                    <GlassCard key={w.id} className="group border-b-4 border-b-lime-600 relative overflow-hidden">
+                      <div className="flex justify-between items-center relative z-10">
+                        <div className="flex items-center gap-5 flex-1" onClick={() => startWorkout(w)}>
+                          <div className="w-14 h-14 rounded-full bg-lime-500 flex items-center justify-center shrink-0"><Dumbbell size={28} color="black" /></div>
+                          <div>
+                            <span className="font-black text-2xl italic uppercase tracking-tighter block">{w.name}</span>
+                            <span className="text-[10px] font-bold text-white/30 uppercase">{w.exercises.length} Übungen</span>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-3">
+                          <button 
+                            onClick={(e) => { e.stopPropagation(); openWorkoutEditor(w); }} 
+                            className="w-10 h-10 bg-white/5 rounded-full flex items-center justify-center text-white/40 hover:text-lime-400 transition-colors"
+                          >
+                            <Edit2 size={18} />
+                          </button>
+                          <button onClick={() => startWorkout(w)}>
+                            <Play size={24} className="text-lime-400 group-hover:scale-125 transition-transform" fill="currentColor" />
+                          </button>
+                        </div>
+                      </div>
+                    </GlassCard>
+                  ))
+                )}
+              </div>
+            </div>
+
+            {/* KALENDER / STATS */}
+            <div className={`space-y-8 ${getTransitionClass('calendar')}`}>
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 className="text-4xl font-black italic uppercase tracking-tighter text-lime-400 leading-none">
+                    {statsView === 'year' ? viewDate.getFullYear() : viewDate.toLocaleString('de-DE', { month: 'long' })}
+                  </h2>
+                  <p className="text-[10px] font-black text-white/30 uppercase mt-1 tracking-widest">Aktivitäts-Log</p>
+                </div>
+                <div className="flex gap-2">
+                  <button onClick={() => setViewDate(new Date(viewDate.getFullYear(), viewDate.getMonth() - 1, 1))} className="p-3 bg-white/10 rounded-2xl hover:bg-white/20"><ChevronLeft size={20} /></button>
+                  <button onClick={() => setViewDate(new Date(viewDate.getFullYear(), viewDate.getMonth() + 1, 1))} className="p-3 bg-white/10 rounded-2xl hover:bg-white/20"><ChevronRight size={20} /></button>
+                </div>
+              </div>
+
+              <GlassCard className="relative overflow-hidden border-b-4 border-b-lime-500 bg-[#151a15]">
+                <div className="flex items-center justify-between mb-10">
+                   <div className="flex items-center gap-3">
+                    <div className="w-8 h-8 bg-lime-400 rounded-lg flex items-center justify-center text-black shadow-md"><BarChart3 size={18} /></div>
+                    <h3 className="text-xs font-black text-white uppercase tracking-widest">Aktivität</h3>
+                   </div>
+                   <div className="flex bg-white/5 rounded-full p-1 border border-white/10">
+                      <button onClick={() => setStatsView('month')} className={`px-3 py-1.5 rounded-full text-[9px] font-black uppercase transition-all ${statsView === 'month' ? 'bg-lime-400 text-black' : 'text-white/40'}`}>Monat</button>
+                      <button onClick={() => setStatsView('year')} className={`px-3 py-1.5 rounded-full text-[9px] font-black uppercase transition-all ${statsView === 'year' ? 'bg-lime-400 text-black' : 'text-white/40'}`}>Jahr</button>
+                   </div>
+                </div>
+                <div className="relative h-40 flex items-end justify-between gap-1 px-1">
+                  <div className="absolute bottom-0 left-0 w-full h-[2px] bg-white/10 rounded-full" />
+                  {statsData.map((stat, i) => (
+                    <div key={i} className="flex-1 flex flex-col items-center group relative h-full justify-end">
+                      <div className="absolute bottom-full mb-2 bg-lime-400 text-black text-[9px] font-black px-2 py-1 rounded opacity-0 group-hover:opacity-100 transition-opacity z-20 shadow-lg">{stat.count}</div>
+                      <div className={`w-full max-w-[14px] rounded-t-full transition-all duration-1000 ease-out relative ${stat.count > 0 ? 'bg-gradient-to-t from-lime-600 via-lime-400 to-lime-300 shadow-[0_0_20px_rgba(163,230,53,0.2)]' : 'bg-white/5'}`} style={{ height: `${Math.max(stat.height, 5)}%` }}></div>
+                      <span className={`text-[8px] font-black mt-3 transition-colors tracking-tighter ${stat.count > 0 ? 'text-lime-400' : 'text-white/20'}`}>{stat.name}</span>
+                    </div>
+                  ))}
+                </div>
+              </GlassCard>
+
+              <div className="grid grid-cols-7 gap-3 pt-4">
+                {['M', 'D', 'M', 'D', 'F', 'S', 'S'].map((d, i) => <div key={i} className="text-center text-[10px] font-black text-white/30 uppercase">{d}</div>)}
+                {Array.from({ length: new Date(viewDate.getFullYear(), viewDate.getMonth() + 1, 0).getDate() }, (_, i) => i + 1).map(day => {
+                  const active = userData.history.some(h => {
+                    const d = new Date(h.date);
+                    return d.getDate() === day && d.getMonth() === viewDate.getMonth() && d.getFullYear() === viewDate.getFullYear();
+                  });
+                  return (
+                    <div key={day} className={`aspect-square rounded-2xl flex items-center justify-center font-black italic border-2 transition-all ${active ? 'bg-lime-500 border-lime-300 shadow-lg text-black scale-105' : 'bg-white/5 border-transparent text-white/20'}`}>{day}</div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* PROFILE VIEW */}
+            <div className={`space-y-10 ${getTransitionClass('profile')}`}>
+              <div className="flex flex-col items-center pt-10">
+                <div className="relative group cursor-pointer" onClick={() => setIsEditingProfile(true)}>
+                  <div className="w-40 h-40 rounded-[50px] border-4 border-lime-400 p-1 rotate-3 shadow-2xl overflow-hidden mb-6 bg-white/5 relative">
+                    <img src={userData.image} className="w-full h-full object-cover rounded-[44px]" alt="Profile" />
+                    <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                      <Camera className="text-white" size={32} />
+                    </div>
+                  </div>
+                  <button className="absolute -bottom-2 -right-2 w-12 h-12 bg-lime-400 rounded-2xl flex items-center justify-center text-black shadow-lg rotate-12 transition-transform">
+                    <Edit2 size={22} />
+                  </button>
+                </div>
+                
+                <h2 className="text-4xl font-black italic uppercase text-white tracking-tighter">{userData.name}</h2>
+                
+                <div className="mt-10 w-full space-y-4">
+                  <div className="grid grid-cols-2 gap-4">
+                    <GlassCard className="text-center p-6">
+                      <span className="text-4xl font-black italic text-lime-400 block leading-none mb-1">{userData.history.length}</span>
+                      <span className="text-[10px] font-black uppercase text-white/30 tracking-widest">Trainings</span>
+                    </GlassCard>
+                    <GlassCard className="text-center p-6">
+                      <span className="text-4xl font-black italic text-lime-400 block leading-none mb-1">{userData.workouts.length}</span>
+                      <span className="text-[10px] font-black uppercase text-white/30 tracking-widest">Pläne</span>
+                    </GlassCard>
+                  </div>
+                  
+                  <button 
+                    onClick={() => setIsEditingProfile(true)}
+                    className="w-full py-5 border-2 border-white/10 rounded-[30px] flex items-center justify-center gap-3 text-white/60 font-black uppercase text-xs tracking-widest hover:bg-white/5 transition-colors"
+                  >
+                    Profil anpassen
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+      </main>
+
+      {/* Navigation */}
+      {!activeWorkout && (
+        <nav className="fixed bottom-8 left-1/2 -translate-x-1/2 w-[92%] max-w-sm z-50">
+          <div className="bg-[#1a1f1a]/80 backdrop-blur-xl border-4 border-[#2a2f2a] rounded-[45px] p-3 flex justify-between items-center shadow-2xl">
+            {[
+              { id: 'dashboard', icon: Dumbbell, color: 'bg-lime-400' },
+              { id: 'calendar', icon: CalendarIcon, color: 'bg-lime-400' },
+              { id: 'profile', icon: User, color: 'bg-lime-400' }
+            ].map((item) => (
+              <button 
+                key={item.id} 
+                onClick={() => handleTabChange(item.id)} 
+                className={`flex items-center justify-center transition-all duration-500 ${activeTab === item.id ? 'w-24 h-16 ' + item.color + ' rounded-[32px] text-black -translate-y-2 shadow-xl shadow-lime-500/40' : 'w-16 h-16 text-white/20 hover:text-white/40'}`}
+              >
+                <item.icon size={28} fill={activeTab === item.id ? 'black' : 'none'} />
+              </button>
+            ))}
+          </div>
+        </nav>
+      )}
+
+      {/* Profile Editor Modal */}
+      {isEditingProfile && (
+        <div className="fixed inset-0 z-[120] bg-[#0f140f]/95 backdrop-blur-2xl flex items-center justify-center p-6 overflow-y-auto animate-in fade-in slide-in-from-bottom-5">
+          <div className="w-full max-w-sm space-y-8 py-10">
+            <div className="flex justify-between items-center">
+                <button onClick={() => setIsEditingProfile(false)} className="w-12 h-12 bg-white/5 rounded-full flex items-center justify-center"><X size={24} /></button>
+                <h3 className="text-2xl font-black italic uppercase text-lime-400 tracking-tighter">Profil</h3>
+                <div className="w-12 h-12" />
+            </div>
+            
+            <div className="space-y-8">
+              <div className="flex flex-col items-center gap-6">
+                <div className="w-32 h-32 rounded-[40px] border-4 border-lime-400 p-1 overflow-hidden bg-white/5 shadow-2xl">
+                  <img src={profileImage} className="w-full h-full object-cover rounded-[34px]" alt="Preview" />
+                </div>
+                
+                <input 
+                  type="file" 
+                  ref={fileInputRef} 
+                  onChange={handleImageUpload} 
+                  accept="image/*" 
+                  className="hidden" 
+                />
+                
+                <button 
+                  onClick={() => fileInputRef.current.click()}
+                  className="w-full bg-white/5 border-2 border-white/10 rounded-[25px] p-5 font-black uppercase text-[10px] tracking-widest flex items-center justify-center gap-3 hover:border-lime-400 transition-all active:scale-95"
+                >
+                  <Upload size={20} /> Bild hochladen
+                </button>
+              </div>
+
+              <div className="space-y-3">
+                <label className="text-[10px] font-black text-white/30 uppercase tracking-widest ml-4">Dein Rufname</label>
+                <input 
+                  value={profileName}
+                  onChange={(e) => setProfileName(e.target.value)}
+                  placeholder="Hero" 
+                  className="w-full bg-white/5 border-2 border-white/10 rounded-[30px] p-6 font-black italic text-2xl outline-none focus:border-lime-400 transition-colors" 
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-4 pt-6">
+              <button onClick={saveProfile} className="bg-lime-400 text-black py-6 rounded-full font-black text-xl uppercase italic shadow-xl shadow-lime-900/30 active:scale-95 transition-transform">Speichern</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Workout Editor Modal */}
+      {isEditingWorkout && (
+        <div className="fixed inset-0 z-[120] bg-[#0f140f]/95 backdrop-blur-2xl flex items-center justify-center p-6 overflow-y-auto animate-in fade-in slide-in-from-bottom-5">
+          <div className="w-full max-w-sm py-10">
+            <div className="flex justify-between items-center mb-8">
+                <button onClick={() => setIsEditingWorkout(false)} className="w-12 h-12 bg-white/5 rounded-full flex items-center justify-center"><X size={24} /></button>
+                <h3 className="text-2xl font-black italic uppercase text-lime-400 tracking-tighter">{workoutToEditId ? 'Plan bearbeiten' : 'Neuer Plan'}</h3>
+                {workoutToEditId ? (
+                   <button onClick={() => deleteWorkout(workoutToEditId)} className="w-12 h-12 bg-red-500/10 text-red-500 rounded-full flex items-center justify-center"><Trash2 size={20} /></button>
+                ) : <div className="w-12 h-12" />}
+            </div>
+
+            <div className="space-y-8">
+              <input 
+                value={editName}
+                onChange={(e) => setEditName(e.target.value)}
+                placeholder="Plan Name (z.B. Brust)" 
+                className="w-full bg-white/5 border-2 border-white/10 rounded-[30px] p-6 font-black italic text-center text-2xl outline-none focus:border-lime-400 transition-colors" 
+              />
+              
+              <div className="space-y-5">
+                <p className="text-[10px] font-black text-white/30 uppercase tracking-widest ml-4">Übungen & Sätze</p>
+                {editExercises.map((ex, idx) => (
+                  <GlassCard key={ex.id} className="p-5 border-white/10 bg-white/[0.02]">
+                    <div className="flex gap-4 items-center mb-5">
+                      <input 
+                        value={ex.name}
+                        onChange={(e) => updateExerciseField(ex.id, 'name', e.target.value)}
+                        placeholder={`Übung ${idx + 1}`}
+                        className="flex-1 bg-transparent border-b-2 border-white/10 font-black italic text-lg outline-none focus:border-lime-400 p-2"
+                      />
+                      <button onClick={() => removeExerciseField(ex.id)} className="text-white/20 hover:text-red-400 transition-colors p-2"><Trash2 size={20} /></button>
+                    </div>
+                    <div className="flex justify-between items-center px-2">
+                      <span className="text-[11px] font-black text-white/40 uppercase tracking-widest">Anzahl Sätze</span>
+                      <div className="flex items-center gap-5 bg-black/20 rounded-2xl p-2 border border-white/5">
+                        <button onClick={() => updateExerciseField(ex.id, 'sets', Math.max(1, ex.sets - 1))} className="w-10 h-10 flex items-center justify-center bg-white/5 rounded-xl text-white/40"><Minus size={18}/></button>
+                        <span className="font-black italic text-lime-400 text-2xl w-6 text-center">{ex.sets}</span>
+                        <button onClick={() => updateExerciseField(ex.id, 'sets', ex.sets + 1)} className="w-10 h-10 flex items-center justify-center bg-lime-400 text-black rounded-xl"><Plus size={18}/></button>
+                      </div>
+                    </div>
+                  </GlassCard>
+                ))}
+                
+                <button 
+                  onClick={addExerciseField}
+                  className="w-full py-6 border-2 border-dashed border-white/10 rounded-[35px] text-white/40 font-black uppercase text-xs tracking-widest hover:border-lime-400/50 hover:text-lime-400 transition-all active:scale-95 flex items-center justify-center gap-2"
+                >
+                  <Plus size={18} /> Übung hinzufügen
+                </button>
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-4 mt-16">
+              <button onClick={saveWorkout} className="bg-lime-400 text-black py-6 rounded-full font-black text-xl uppercase italic shadow-xl shadow-lime-900/30 active:scale-95 transition-transform">Speichern</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default App;
